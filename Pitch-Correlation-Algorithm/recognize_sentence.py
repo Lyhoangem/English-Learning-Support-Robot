@@ -1,5 +1,6 @@
 import os
 import sys
+import pickle
 from matplotlib import text
 import re
 import librosa
@@ -14,7 +15,8 @@ if hasattr(sys.stdout, "reconfigure") and sys.stdout.encoding != "utf-8":
 # ==============================================================================
 # CẤU HÌNH
 # ==============================================================================
-WAV_FILE_PATH = "output/Audio/adam/Art/050.wav"  # Đường dẫn file .wav cần kiểm tra
+HASH_PKL_PATH = "hash_table.pkl"
+WAV_FILE_PATH = "output/Audio/adam/Art/047.wav"  # Đường dẫn file .wav cần kiểm tra
 TXT_FILE_PATH = "sentences.txt"                   # File txt chứa danh sách câu
 
 def normalize_text(text: str) -> str:
@@ -31,41 +33,6 @@ def hash_func(key_string: str) -> int:
     for char in key_string:
         hash_value = (hash_value * 31 + ord(char)) % 1000007
     return hash_value
-
-def load_sentence(txt_path: str) -> list:
-    """Đọc file txt và lưu vào mảng 1 chiều (hash table) để tra cứu O(1)."""
-    hash_table = [None] * 1000007
-    
-    if not os.path.exists(txt_path):
-        print(f"Lỗi: Không tìm thấy file {txt_path}!")
-        return hash_table
-
-    with open(txt_path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            parts = line.split("|")
-            if len(parts) >= 3:
-                topic = parts[0].strip()
-                stt = int(parts[1].strip())
-                sentence = parts[2].strip()
-                
-                # Chuẩn hóa câu để tra cứu chính xác tuyệt đối
-                norm_key = normalize_text(sentence)
-                index = hash_func(norm_key)
-                
-                # Thêm vào ngăn tương ứng trong bảng băm
-                if hash_table[index] is None:
-                    hash_table[index] = []
-
-                hash_table[index] = {
-                    "topic": topic,
-                    "stt": stt,
-                    "sentence": sentence,
-                    "norm_key": norm_key
-                }
-    return hash_table
 
 def search_sentence(hash_table: list, transcribed_text: str):
     """Tìm kiếm câu trong bảng băm."""
@@ -91,9 +58,8 @@ def recognize_audio(wav_path: str):
     t0 = time.perf_counter()
     
     # 1. Tải dữ liệu từ file txt
-    database = load_sentence(TXT_FILE_PATH)
-    if not database:
-        return
+    with open(HASH_PKL_PATH, "rb") as f:
+        hash_table = pickle.load(f)
 
     # 2. Khởi tạo mô hình Whisper (chạy offline, tự động tải model base.en lần đầu)
     model = WhisperModel("base.en", device="cpu", compute_type="int8", download_root="models")
@@ -110,7 +76,7 @@ def recognize_audio(wav_path: str):
     )
     transcribed_text = normalize_text(" ".join([segment.text for segment in segments]))
     # 4. Tra cứu chính xác tuyệt đối trong bảng băm O(1)
-    result = search_sentence(database, transcribed_text)
+    result = search_sentence(hash_table, transcribed_text)
     elapsed = time.perf_counter() - t0
 
     # 5. In kết quả ra ô output
